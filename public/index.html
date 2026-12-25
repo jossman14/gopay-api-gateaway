@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Payments — Konsol</title>
+<link rel="icon" type="image/svg+xml" href="/hehehe/icon.svg">
+<link rel="apple-touch-icon" href="/hehehe/apple-touch-icon.png">
 <style>
 :root{
   --bg:#f4f2f8; --card:#fff; --ink:#1e1b33; --muted:#59566b; --line:#e5e2ee;
@@ -45,11 +47,15 @@ button,a,input,select,textarea{transition-property:color,background-color,border
 .app-inert{pointer-events:none;user-select:none}
 /* ── Login ─────────────────────────────────────────────── */
 #login{min-height:100vh;display:grid;place-items:center;padding:24px}
+.loginArt{display:none}
+@media(min-width:900px){
+  #login{grid-template-columns:minmax(0,420px) minmax(0,390px);justify-content:center;gap:clamp(32px,6vw,80px)}
+  .loginArt{display:block;width:100%;height:auto;max-height:calc(100vh - 48px);object-fit:cover;border-radius:24px}
+}
 .loginCard{background:var(--card);border-radius:24px;box-shadow:var(--shadow);
   padding:36px 32px;width:100%;max-width:390px}
 .brand{display:flex;align-items:center;gap:10px;margin-bottom:26px}
-.logo{width:38px;height:38px;border-radius:12px;background:var(--violet);
-  display:grid;place-items:center;color:#fff;font-weight:700;font-size:17px}
+.logo{width:38px;height:38px;border-radius:12px}
 .brand b{font-size:18px;letter-spacing:-.02em}
 .loginCard h1{font-size:19px;margin:0 0 4px;letter-spacing:-.01em}
 .loginCard p.sub{color:var(--muted);margin:0 0 22px;font-size:13.5px}
@@ -331,8 +337,9 @@ section[data-view]:not(.hidden){animation:viewin .22s ease-out}
 
 <!-- ── Login ───────────────────────────────────────────── -->
 <div id="login">
+  <img class="loginArt" src="/hehehe/ilustrasi.webp" alt="" width="1120" height="1400">
   <div class="loginCard">
-    <div class="brand"><div class="logo">₽</div><b>Payments</b></div>
+    <div class="brand"><img class="logo" src="/hehehe/icon.svg" alt="" width="38" height="38"><b>Payments</b></div>
     <h1>Masuk</h1>
     <p class="sub">Konsol admin gateway pembayaran.</p>
     <form id="loginForm">
@@ -349,7 +356,7 @@ section[data-view]:not(.hidden){animation:viewin .22s ease-out}
 <!-- ── Aplikasi ────────────────────────────────────────── -->
 <div id="app">
   <aside>
-    <div class="brand"><div class="logo">₽</div><b>Payments</b></div>
+    <div class="brand"><img class="logo" src="/hehehe/icon.svg" alt="" width="38" height="38"><b>Payments</b></div>
     <nav aria-label="Navigasi utama">
       <a href="#dash" class="on" data-v="dash">Dashboard</a>
       <a href="#inv" data-v="inv">Invoice</a>
