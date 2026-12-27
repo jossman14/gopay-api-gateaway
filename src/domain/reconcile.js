@@ -1,10 +1,16 @@
 'use strict';
 
-const { markPaid, expireOverdue, listPending } = require('./invoices');
+const { markPaid, expireOverdue, listMatchable } = require('./invoices');
 const { enqueue } = require('../webhooks/deliver');
 
 /** Toleransi selisih jam server kita dengan jam GoPay. */
 const CLOCK_SKEW_MS = 60_000;
+
+/**
+ * Selama ini setelah kedaluwarsa, tagihan masih membuat mutasi ditarik. Sesudahnya
+ * tidak dipoll khusus, tapi pembayaran telat tetap dicocokkan saat ada tarikan lain.
+ */
+const LATE_POLL_MS = 60 * 60_000;
 
 /**
  * Worker rekonsiliasi untuk provider tanpa webhook (jalur gopay).
@@ -19,8 +25,9 @@ async function reconcileOnce(pool, provider, { log = () => {} } = {}) {
 
   stats.expired = await expireOverdue(pool);
 
-  const pending = await listPending(pool, providerId);
-  if (pending.length === 0) return stats;
+  const waiting = (await listMatchable(pool, providerId)).filter((inv) => inv.status === 'PENDING'
+    || (inv.status === 'EXPIRED' && inv.expires_at.getTime() > Date.now() - LATE_POLL_MS));
+  if (waiting.length === 0) return stats;
 
   let transactions;
   try {
@@ -31,17 +38,25 @@ async function reconcileOnce(pool, provider, { log = () => {} } = {}) {
     // gagal tiap 20 detik tanpa satu baris pun di log — kegagalan senyap pada
     // jalur yang justru menentukan invoice mana yang dianggap lunas.
     stats.errors.push(err.message);
-    log(`gagal menarik mutasi (${pending.length} invoice PENDING menunggu): ${err.message}`);
+    log(`gagal menarik mutasi (${waiting.length} invoice menunggu): ${err.message}`);
     return stats;
   }
   stats.seen = transactions.length;
 
-  // Indeks nominal -> invoice. Constraint database menjamin tidak ada dua
-  // invoice PENDING bernominal sama untuk satu provider, jadi pemetaan ini
-  // tidak mungkin ambigu. Nominal mutasi sudah ditafsirkan tunggal oleh
-  // provider, sehingga satu pembayaran hanya punya satu kemungkinan pasangan.
-  const byAmount = new Map();
-  for (const inv of pending) byAmount.set(Number(inv.payable_amount), inv);
+  // Dibaca lagi: tagihan yang dibuat selama mutasi ditarik bisa jadi pemilik uangnya.
+  const invoices = await listMatchable(pool, providerId);
+
+  // Nominal sama bisa dipakai beberapa tagihan secara bergantian. Pemilik mutasi
+  // adalah tagihan terakhir yang sudah ada saat uangnya masuk, apa pun statusnya:
+  // bila itu sudah lunas atau dibatalkan, mutasinya bukan untuk tagihan lain.
+  const ownerOf = (tx) => {
+    const paidAt = Date.parse(tx.transactionTime);
+    const sameAmount = invoices.filter((inv) => Number(inv.payable_amount) === tx.amount);
+    // ponytail: mutasi tanpa waktu yang terbaca dicocokkan lewat nominal saja, khusus yang masih PENDING.
+    if (Number.isNaN(paidAt)) return sameAmount.find((inv) => inv.status === 'PENDING');
+    return sameAmount.find((inv) => inv.created_at.getTime() - CLOCK_SKEW_MS <= paidAt);
+  };
+  const settled = new Set();
 
   for (const tx of transactions) {
     // Pemeriksaan kedua, terlepas dari filter yang dikirim ke provider.
@@ -51,16 +66,8 @@ async function reconcileOnce(pool, provider, { log = () => {} } = {}) {
       log(`mutasi ${tx.providerTransactionId} dilewati: status ${tx.status}`);
       continue;
     }
-    const invoice = byAmount.get(tx.amount);
-    if (!invoice) continue;
-    // Kode unik dipakai ulang begitu tagihan lama selesai, jadi nominal sama
-    // tidak cukup: uang yang masuk sebelum tagihan ini ada (bayar dobel atau
-    // terlambat untuk tagihan lama) bukan miliknya.
-    // ponytail: mutasi tanpa waktu yang terbaca tetap dicocokkan lewat nominal saja.
-    if (Date.parse(tx.transactionTime) < new Date(invoice.created_at).getTime() - CLOCK_SKEW_MS) {
-      log(`mutasi ${tx.providerTransactionId} dilewati: lebih tua dari invoice ${invoice.id}`);
-      continue;
-    }
+    const invoice = ownerOf(tx);
+    if (!invoice || settled.has(invoice.id) || !['PENDING', 'EXPIRED'].includes(invoice.status)) continue;
 
     const paid = await markPaid(pool, {
       invoiceId: invoice.id,
@@ -71,8 +78,8 @@ async function reconcileOnce(pool, provider, { log = () => {} } = {}) {
     if (!paid) continue;
 
     stats.matched++;
-    byAmount.delete(tx.amount);
-    log(`invoice ${invoice.id} lunas oleh mutasi ${tx.providerTransactionId} (Rp${tx.amount})`);
+    settled.add(invoice.id);
+    log(`invoice ${invoice.id} lunas${invoice.status === 'EXPIRED' ? ' (telat)' : ''} oleh mutasi ${tx.providerTransactionId} (Rp${tx.amount})`);
 
     // Tanpa ini pelunasan berhenti di database dan aplikasi klien tidak pernah
     // tahu. Jalur webhook masuk sudah melakukannya; jalur polling terlewat.

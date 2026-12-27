@@ -192,5 +192,102 @@ if (!URL) {
       assert.equal((await cocokkan([dobel])).matched, 0, 'uang lama tidak boleh melunasi tagihan baru');
       assert.equal((await cocokkan([dobel, mutasi('TX-R2', Date.now())])).matched, 1);
     });
+
+    describe('pembayaran telat dan pemakaian ulang nominal', () => {
+      const buat = async (orderId, amount) => (await invoices.createInvoice(pool, {
+        client, orderId, amount, provider: fakeGopay, expiryMs: 900_000, unique: CFG,
+      })).invoice;
+      const mutasi = (id, inv, ms) => ({ providerTransactionId: id, amount: Number(inv.payable_amount), amountScale: 100,
+        settled: true, transactionTime: new Date(ms).toISOString(), raw: {} });
+      let ditarik = 0;
+      const cocokkan = (list) => reconcileOnce(pool, { constructor: { id: 'gopay' }, listTransactions: async () => { ditarik++; return list; } });
+      /** Menggeser umur tagihan: dibuat dan kedaluwarsa sekian menit yang lalu. */
+      const tuakan = (inv, dibuat, habis) => pool.query(
+        `UPDATE invoices SET created_at = now() - $2 * interval '1 minute', expires_at = now() - $3 * interval '1 minute' WHERE id=$1`,
+        [inv.id, dibuat, habis]);
+      const status = async (inv) => (await pool.query('SELECT status FROM invoices WHERE id=$1', [inv.id])).rows[0].status;
+      const menit = (n) => Date.now() - n * 60_000;
+
+      test('nominal tagihan kedaluwarsa tidak langsung dipakai pembeli lain', async () => {
+        const a = await buat('TELAT-A', 80000);
+        await tuakan(a, 20, 5);
+        const b = await buat('TELAT-B', 80000);
+        assert.notEqual(b.payable_amount, a.payable_amount);
+        // A membayar QR lamanya setelah tagihan B ada: uangnya milik A.
+        assert.equal((await cocokkan([mutasi('TX-TELAT-A', a, Date.now())])).matched, 1);
+        assert.equal(await status(a), 'PAID');
+        assert.equal(await status(b), 'PENDING');
+      });
+
+      test('dibayar di detik terakhir tetap lunas walau baru terbaca setelah kedaluwarsa', async () => {
+        const a = await buat('AKHIR', 81000);
+        await tuakan(a, 16, 1);
+        assert.equal((await cocokkan([mutasi('TX-AKHIR', a, menit(1.1))])).matched, 1);
+        assert.equal(await status(a), 'PAID');
+        assert.equal((await cocokkan([mutasi('TX-AKHIR', a, menit(1.1))])).matched, 0, 'mutasi yang sama tidak dihitung dua kali');
+      });
+
+      test('semua nominal baru dipakai: ambil yang paling lama menganggur, bukan menolak pembeli', async () => {
+        const lama = [];
+        for (let i = 0; i < 5; i++) lama.push(await buat(`HABIS-${i}`, 82000));
+        for (const [i, inv] of lama.entries()) await tuakan(inv, 200, i === 3 ? 180 : 10);
+        await invoices.expireOverdue(pool);
+        assert.equal((await buat('HABIS-BARU', 82000)).payable_amount, lama[3].payable_amount);
+      });
+
+      test('bayar dobel untuk tagihan lunas tidak melunasi tagihan kedaluwarsa bernominal sama', async () => {
+        const lama = await buat('DOBEL-1', 83000);
+        await tuakan(lama, 26 * 60, 23 * 60);
+        await invoices.expireOverdue(pool);
+        const baru = await buat('DOBEL-2', 83000);
+        await pool.query('UPDATE invoices SET payable_amount=$2 WHERE id=$1', [baru.id, lama.payable_amount]);
+        baru.payable_amount = lama.payable_amount;
+        assert.equal((await cocokkan([mutasi('TX-D1', baru, Date.now())])).matched, 1);
+        assert.equal((await cocokkan([mutasi('TX-D1', baru, Date.now()), mutasi('TX-D2', baru, Date.now())])).matched, 0);
+        assert.equal(await status(lama), 'EXPIRED');
+      });
+
+      test('tagihan yang dibatalkan tidak dilunasi otomatis, dan nominalnya ikut ditahan', async () => {
+        const a = await buat('BATAL-A', 84000);
+        await invoices.cancelInvoice(pool, a.id);
+        const b = await buat('BATAL-B', 84000);
+        assert.notEqual(b.payable_amount, a.payable_amount);
+        assert.equal((await cocokkan([mutasi('TX-BATAL', a, Date.now())])).matched, 0);
+        assert.equal(await status(a), 'CANCELLED');
+      });
+
+      test('mutasi tanpa waktu hanya boleh melunasi tagihan yang masih menunggu', async () => {
+        const a = await buat('TANPA-1', 85000);
+        const b = await buat('TANPA-2', 85000);
+        await tuakan(a, 20, 5);
+        const tanpaWaktu = (id, inv) => ({ ...mutasi(id, inv, 0), transactionTime: null });
+        assert.equal((await cocokkan([tanpaWaktu('TX-T1', a), tanpaWaktu('TX-T2', b)])).matched, 1);
+        assert.equal(await status(a), 'EXPIRED');
+        assert.equal(await status(b), 'PAID');
+      });
+
+      test('tagihan yang dibuat selama mutasi ditarik tetap diakui sebagai pemiliknya', async () => {
+        const a = await buat('SELA-A', 2);
+        await tuakan(a, 20, 5);
+        let b;
+        await reconcileOnce(pool, { constructor: { id: 'gopay' }, listTransactions: async () => {
+          b = await buat('SELA-B', 2);
+          assert.equal(b.payable_amount, a.payable_amount);
+          return [mutasi('TX-SELA', b, Date.now())];
+        } });
+        assert.equal(await status(b), 'PAID');
+        assert.equal(await status(a), 'EXPIRED');
+        await assert.rejects(() => invoices.deleteInvoice(pool, b.id), (e) => e.statusCode === 409);
+        assert.equal(await invoices.deleteInvoice(pool, a.id), true);
+        assert.equal(await invoices.deleteInvoice(pool, a.id), false);
+      });
+
+      test('mutasi tidak ditarik bila tidak ada yang menunggu', async () => {
+        await pool.query("UPDATE invoices SET status='EXPIRED', expires_at = now() - interval '2 hours' WHERE status IN ('PENDING','EXPIRED')");
+        ditarik = 0;
+        await cocokkan([]);
+        assert.equal(ditarik, 0);
+      });
+    });
   });
 }

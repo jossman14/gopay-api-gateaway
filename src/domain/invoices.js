@@ -7,6 +7,13 @@ const PENDING_AMOUNT_CONFLICT = 'invoices_pending_amount_key';
 const CLIENT_ORDER_CONFLICT = 'invoices_client_order_key';
 
 /**
+ * Lama nominal tagihan yang tidak dibayar ditahan sebelum dipakai pembeli lain.
+ * QRIS-nya masih bisa dibayar setelah kedaluwarsa, jadi selama itu nominalnya
+ * tetap milik tagihan lama. Sama dengan jendela mutasi yang ditarik provider.
+ */
+const HOLD_HOURS = 24;
+
+/**
  * Pembuatan dan pelunasan invoice.
  *
  * Semua invarian uang bersandar pada constraint database, bukan pemeriksaan di
@@ -41,7 +48,8 @@ async function createInvoice(pool, { client, orderId, amount, provider, callback
   // kandidat dicoba sampai database menerima salah satunya — itu menghindarkan
   // "baca daftar nominal aktif lalu pilih" yang rawan balapan.
   const candidates = needsUnique
-    ? range(unique.uniqueMin, Math.min(unique.uniqueMax, amount - 1))
+    ? await freshestLast(pool, provider.constructor.id, amount,
+        range(unique.uniqueMin, Math.min(unique.uniqueMax, amount - 1)))
     : [0];
   if (candidates.length === 0) {
     throw Object.assign(new Error('Nominal terlalu kecil untuk dikurangi kode unik'), { statusCode: 400 });
@@ -108,6 +116,27 @@ function range(min, max) {
   return out;
 }
 
+/**
+ * Mengurutkan kode: yang bebas dulu, lalu yang nominalnya paling lama menganggur.
+ *
+ * Nominal yang masih ditahan ditaruh di belakang, bukan dibuang, supaya lonjakan
+ * tagihan yang tidak dibayar tidak membuat pembeli berikutnya ditolak. Tagihan
+ * lunas tidak ikut ditahan: uangnya sudah datang.
+ */
+async function freshestLast(pool, provider, amount, codes) {
+  if (codes.length === 0) return codes;
+  const { rows } = await pool.query(
+    `SELECT payable_amount, max(expires_at) AS until FROM invoices
+     WHERE provider = $1 AND payable_amount BETWEEN $2 AND $3
+       AND status IN ('PENDING', 'EXPIRED', 'CANCELLED')
+       AND expires_at > now() - $4 * interval '1 hour'
+     GROUP BY payable_amount`,
+    [provider, amount - codes.at(-1), amount - codes[0], HOLD_HOURS]
+  );
+  const until = new Map(rows.map((r) => [amount - Number(r.payable_amount), r.until.getTime()]));
+  return codes.toSorted((a, b) => (until.get(a) ?? 0) - (until.get(b) ?? 0));
+}
+
 async function findByOrderId(pool, clientId, orderId) {
   const { rows } = await pool.query(
     'SELECT * FROM invoices WHERE client_id = $1 AND order_id = $2', [clientId, orderId]
@@ -145,14 +174,15 @@ async function markPaid(pool, { invoiceId, provider, transaction, amountSource =
 
     const { rows } = await client.query(
       `UPDATE invoices SET status = 'PAID', paid_at = now()
-       WHERE id = $1 AND status = 'PENDING'
+       WHERE id = $1 AND status IN ('PENDING', 'EXPIRED')
        RETURNING *`,
       [invoiceId]
     );
     if (rows.length === 0) {
-      // Invoice sudah tidak PENDING (kedaluwarsa atau lunas duluan). Batalkan
-      // klaim agar mutasi tetap tersedia untuk invoice yang benar.
-      throw Object.assign(new Error('Invoice tidak lagi PENDING'), { rollbackClaim: true });
+      // Invoice sudah lunas duluan atau dibatalkan. Batalkan klaim agar mutasi
+      // tetap tersedia untuk invoice yang benar. EXPIRED tetap boleh lunas:
+      // uangnya sungguh datang, hanya terlambat.
+      throw Object.assign(new Error('Invoice tidak bisa dilunasi'), { rollbackClaim: true });
     }
     return rows[0];
   }).catch((err) => {
@@ -170,12 +200,13 @@ async function expireOverdue(pool) {
   return rowCount;
 }
 
-async function listPending(pool, provider) {
+/** Tagihan yang mungkin menjadi pemilik mutasi terbaru, dari yang paling baru dibuat. */
+async function listMatchable(pool, provider) {
   const { rows } = await pool.query(
     `SELECT * FROM invoices
-     WHERE status = 'PENDING' AND provider = $1 AND expires_at > now()
-     ORDER BY created_at`,
-    [provider]
+     WHERE provider = $1 AND expires_at > now() - $2 * interval '1 hour'
+     ORDER BY created_at DESC`,
+    [provider, HOLD_HOURS]
   );
   return rows;
 }
@@ -207,19 +238,17 @@ async function cancelInvoice(pool, id) {
  * masuk, dan menghapusnya membuat laporan tidak lagi mencerminkan kenyataan.
  */
 async function deleteInvoice(pool, id) {
-  const cur = await pool.query('SELECT status FROM invoices WHERE id = $1', [id]);
+  const { rowCount } = await pool.query("DELETE FROM invoices WHERE id = $1 AND status <> 'PAID'", [id]);
+  if (rowCount > 0) return true;
+  const cur = await pool.query('SELECT 1 FROM invoices WHERE id = $1', [id]);
   if (!cur.rows[0]) return false;
-  if (cur.rows[0].status === 'PAID') {
-    throw Object.assign(
-      new Error('Invoice PAID tidak bisa dihapus; itu catatan pemasukan yang benar-benar diterima.'),
-      { statusCode: 409 }
-    );
-  }
-  await pool.query('DELETE FROM invoices WHERE id = $1', [id]);
-  return true;
+  throw Object.assign(
+    new Error('Invoice PAID tidak bisa dihapus; itu catatan pemasukan yang benar-benar diterima.'),
+    { statusCode: 409 }
+  );
 }
 
 module.exports = {
-  createInvoice, findByOrderId, findById, markPaid, expireOverdue, listPending, newId,
+  createInvoice, findByOrderId, findById, markPaid, expireOverdue, listMatchable, newId,
   cancelInvoice, deleteInvoice,
 };

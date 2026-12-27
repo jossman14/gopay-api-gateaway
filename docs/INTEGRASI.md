@@ -185,7 +185,7 @@ aplikasimu sendiri**. Pandangan gabungan seluruh aplikasi ada di konsol admin.
 |---|---|
 | `PENDING` | menunggu pembayaran |
 | `PAID` | lunas dan terverifikasi |
-| `EXPIRED` | lewat batas waktu, tidak dibayar |
+| `EXPIRED` | lewat batas waktu; masih bisa menjadi `PAID` bila uangnya datang telat |
 | `CANCELLED` | dibatalkan lewat konsol |
 | `FAILED` | ditolak provider |
 
@@ -208,7 +208,9 @@ Hanya `PAID` yang boleh dianggap sebagai uang masuk.
 ## Yang perlu diperhatikan
 
 **Tagihan kedaluwarsa dalam 15 menit** (dapat diubah di konsol). Sesudah itu
-pembayaran tidak akan tercocokkan. Buat tagihan saat pembeli benar-benar siap
+jangan tampilkan QR-nya lagi. Uang yang terlanjur masuk telat (sampai 24 jam)
+tetap dicocokkan ke tagihan aslinya dan `invoice.paid` tetap dikirim, jadi
+aplikasimu harus menerima `PAID` untuk tagihan yang sudah kedaluwarsa. Buat tagihan saat pembeli benar-benar siap
 membayar, bukan saat memasukkan barang ke keranjang.
 
 **Nominal unik bersifat terbatas** — Rp1 sampai Rp999 per nominal dasar. Bila
