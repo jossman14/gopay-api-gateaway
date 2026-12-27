@@ -77,16 +77,21 @@ async function rotateApiKey(pool, clientId) {
   return { id: clientId, apiKey: key };
 }
 
-/** Menyunting klien. Hanya field aman; id dan hash kunci tidak bisa diubah di sini. */
+/**
+ * Menyunting klien. Hanya field aman; id dan hash kunci tidak bisa diubah di sini.
+ *
+ * callbackUrl undefined berarti "tidak diubah", null berarti "kosongkan".
+ * Memakai COALESCE untuk keduanya membuat URL yang dihapus diam-diam kembali.
+ */
 async function updateClient(pool, id, { name, callbackUrl, active }) {
   const { rows } = await pool.query(
     `UPDATE clients SET
        name         = COALESCE($2, name),
-       callback_url = COALESCE($3, callback_url),
+       callback_url = CASE WHEN $5 THEN $3 ELSE callback_url END,
        active       = COALESCE($4, active)
      WHERE id = $1
      RETURNING id, name, api_key_prefix, callback_url, active, created_at`,
-    [id, name ?? null, callbackUrl ?? null, typeof active === 'boolean' ? active : null]
+    [id, name ?? null, callbackUrl || null, typeof active === 'boolean' ? active : null, callbackUrl !== undefined]
   );
   return rows[0] || null;
 }

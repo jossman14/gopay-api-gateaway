@@ -178,8 +178,12 @@ function buildAdminRoutes({ pool, runtime }) {
         await provider.oauth.getAccessToken();
         return res.json({ success: true, data: { ok: true, detail: 'token OAuth berhasil diperoleh' } });
       }
-      const probe = await provider.getCharge('probe-nonexistent').then(() => 'terjangkau').catch((e) => e.message);
-      res.json({ success: true, data: { ok: true, detail: String(probe).slice(0, 160) } });
+      // ID rekaan memang akan ditolak provider; yang diuji hanya apakah
+      // provider terjangkau dan kredensialnya tidak ditolak.
+      await provider.getCharge('probe-nonexistent').catch((e) => {
+        if (!/HTTP \d+/.test(e.message) || /HTTP (401|403|5\d\d)/.test(e.message)) throw e;
+      });
+      res.json({ success: true, data: { ok: true, detail: 'provider terjangkau, kredensial tidak ditolak' } });
     } catch (err) {
       res.status(200).json({ success: true, data: { ok: false, detail: err.message } });
     }
@@ -315,7 +319,7 @@ function buildAdminRoutes({ pool, runtime }) {
         wajib: perluSesi,
         detail: !perluSesi ? 'Tidak diperlukan untuk provider resmi'
           : sesi.connected ? `Tersambung: ${sesi.outlet_name || sesi.phone_number}`
-          : 'Belum login — pelunasan tidak akan pernah terdeteksi',
+          : 'Belum login, pelunasan tidak akan pernah terdeteksi',
         aksi: 'Provider', view: 'provider',
       });
 
@@ -324,8 +328,9 @@ function buildAdminRoutes({ pool, runtime }) {
         id: 'qris', label: 'Isi payload QRIS statis merchant',
         selesai: !registry().has('gopay') || adaQris,
         wajib: registry().has('gopay'),
-        detail: adaQris ? 'Terisi dan sah' : 'Belum diisi — pembuatan tagihan akan ditolak',
-        aksi: 'Uji QRIS', view: 'qris',
+        detail: !registry().has('gopay') ? 'Tidak diperlukan untuk provider resmi'
+          : adaQris ? 'Terisi' : 'Belum diisi, pembuatan tagihan akan ditolak',
+        aksi: 'Pengaturan', view: 'settings',
       });
 
       const { rows: c } = await pool.query('SELECT count(*)::int n FROM clients WHERE active = TRUE');
@@ -342,7 +347,7 @@ function buildAdminRoutes({ pool, runtime }) {
       langkah.push({
         id: 'transaksi', label: 'Terima pembayaran sungguhan pertama',
         selesai: p2[0].n > 0,
-        detail: p2[0].n > 0 ? `${p2[0].n} pembayaran tercatat` : 'Belum ada — uji dulu lewat menu Uji QRIS',
+        detail: p2[0].n > 0 ? `${p2[0].n} pembayaran tercatat` : 'Belum ada, uji dulu lewat menu Uji QRIS',
         aksi: 'Uji QRIS', view: 'qris',
       });
 
@@ -576,7 +581,7 @@ function buildAdminRoutes({ pool, runtime }) {
       // Nominal yang sama dengan invoice PENDING lain ditolak database; itu
       // invarian yang sama yang melindungi transaksi sungguhan.
       if (err.code === '23505') {
-        return res.status(409).json({ success: false, errors: [{ message: 'Sudah ada invoice PENDING dengan nominal itu. Pakai nominal lain.' }] });
+        return res.status(409).json({ success: false, errors: [{ message: 'Masih ada tagihan yang menunggu dengan nominal itu. Pakai nominal lain, atau batalkan dulu tagihannya.' }] });
       }
       next(err);
     }
@@ -637,7 +642,8 @@ function buildAdminRoutes({ pool, runtime }) {
       success: true,
       data: {
         active: registry().ids(),
-        default: registry().default().constructor.id,
+        // Nol provider adalah keadaan sah saat penyiapan; default() akan melempar.
+        default: registry().isEmpty() ? null : registry().default().constructor.id,
         detail: registry().ids().map((id) => {
           const p = registry().get(id);
           return { id, supports_webhook: p.supportsWebhook, needs_unique_amount: p.needsUniqueAmount };

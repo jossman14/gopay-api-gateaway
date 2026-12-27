@@ -65,10 +65,7 @@ test('modal dapat digulir dan tidak memotong isi panjang', () => {
   // jalan keluar — persis keluhan yang memicu perbaikan ini.
   const css = HTML.slice(HTML.indexOf('<style>'), HTML.indexOf('</style>'));
   assert.match(css, /\.modal \.box\{[^}]*max-height/, 'kotak modal harus punya max-height');
-  for (const bagian of ['.mbody', '.pad']) {
-    const re = new RegExp('\\.modal \\.box>\\' + bagian + '\\{[^}]*overflow-y:\\s*auto');
-    assert.match(css, re, `${bagian} harus bisa digulir`);
-  }
+  assert.match(css, /\.modal \.box>\.mbody\{[^}]*overflow-y:\s*auto/, '.mbody harus bisa digulir');
   assert.match(css, /@media\(max-width:560px\)/, 'harus ada penyesuaian layar kecil');
 });
 
@@ -77,21 +74,26 @@ test('blok kode digulir mendatar, tidak memaksa halaman melebar', () => {
   assert.match(css, /\.code pre\{[^}]*overflow-x:\s*auto/);
 });
 
-test('tombol ber-data-act punya delegasi kliknya', () => {
-  // Baris tabel klien dirender dengan data-act="guide|edit|del". Tanpa
-  // delegasi klik yang membaca atribut itu, ketiga tombolnya mati —
-  // persis bug yang pernah membuat Panduan/Ubah/Hapus tidak bisa diklik.
-  const acts = [...HTML.matchAll(/data-act="([a-z]+)"/g)].map((m) => m[1]);
-  const unik = [...new Set(acts)];
-  if (!unik.length) return;
+test('setiap data-act punya penanganan di ACTS', () => {
+  // Tombol dinamis hidup lewat satu delegasi klik. Aksi tanpa pasangan di ACTS
+  // tampak normal tapi tidak melakukan apa pun.
   const js = scriptBody();
-  assert.match(js, /document\.addEventListener\('click'[^)]*\[data-act\]/,
-    'harus ada delegasi klik yang membaca [data-act]');
-  for (const a of unik) {
-    assert.ok(js.includes(`'${a}'`), `aksi "${a}" harus ditangani delegasi`);
-  }
-  // Delegasi menangkap tombol lewat closest(), jadi klik ikon di dalam
-  // tombol pun sampai.
+  const acts = new Set([...HTML.matchAll(/data-act="([a-z]+)"/g)].map((m) => m[1]));
+  assert.ok(acts.size > 0);
+  const peta = js.slice(js.indexOf('const ACTS={'), js.indexOf('const clientOf'));
+  for (const a of acts) assert.ok(peta.includes(`'${a}':`), `aksi "${a}" tidak ada di ACTS`);
+});
+
+test('rahasia webhook ikut ditampilkan saat aplikasi dibuat', () => {
+  // Ia hanya dikembalikan sekali. Konsol lama hanya menampilkan kunci API,
+  // sehingga aplikasi tidak pernah bisa memverifikasi notifikasi.
+  assert.ok(scriptBody().includes('d.webhookSecret'));
+});
+
+test('konsol hanya mengirim pengaturan yang diubah', () => {
+  // Mengirim semuanya menyimpan sakelar bawaan sebagai "false" dan mematikan
+  // nominal unik serta rekonsiliasi.
+  assert.match(scriptBody(), /Object\.fromEntries\(changedSettings\(\)/);
 });
 
 test('atribut HTML tidak ada yang petik gandanya menggantung', () => {

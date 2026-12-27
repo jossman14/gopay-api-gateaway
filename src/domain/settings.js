@@ -8,22 +8,27 @@
  * ulang registry provider, jadi mengganti kredensial tidak perlu redeploy.
  */
 
-/** Kunci yang boleh diatur dari konsol, beserta sifatnya. */
+/**
+ * Kunci yang boleh diatur dari konsol, beserta sifatnya.
+ *
+ * `default` mencerminkan nilai bawaan di config/index.js. Tanpa itu konsol
+ * menampilkan sakelar yang belum diatur sebagai "nonaktif" padahal berjalan.
+ */
 const SCHEMA = {
   // Invoice
-  PAYMENT_EXPIRY_MINUTES: { group: 'invoice', type: 'int', label: 'Masa berlaku invoice (menit)' },
-  USE_UNIQUE_AMOUNT:      { group: 'invoice', type: 'bool', label: 'Pakai nominal unik' },
-  UNIQUE_AMOUNT_MIN:      { group: 'invoice', type: 'int', label: 'Kode unik minimum' },
-  UNIQUE_AMOUNT_MAX:      { group: 'invoice', type: 'int', label: 'Kode unik maksimum' },
+  PAYMENT_EXPIRY_MINUTES: { group: 'invoice', type: 'int', default: '15', label: 'Masa berlaku invoice (menit)' },
+  USE_UNIQUE_AMOUNT:      { group: 'invoice', type: 'bool', default: 'true', label: 'Pakai nominal unik' },
+  UNIQUE_AMOUNT_MIN:      { group: 'invoice', type: 'int', default: '1', label: 'Kode unik minimum' },
+  UNIQUE_AMOUNT_MAX:      { group: 'invoice', type: 'int', default: '999', label: 'Kode unik maksimum' },
 
   // Webhook
   WEBHOOK_ALLOWED_HOSTS:  { group: 'webhook', type: 'text', label: 'Host callback diizinkan (pisahkan koma)' },
-  WEBHOOK_MAX_ATTEMPTS:   { group: 'webhook', type: 'int', label: 'Maksimum percobaan kirim' },
-  WEBHOOK_TIMEOUT_MS:     { group: 'webhook', type: 'int', label: 'Batas waktu kirim (ms)' },
+  WEBHOOK_MAX_ATTEMPTS:   { group: 'webhook', type: 'int', default: '6', label: 'Maksimum percobaan kirim' },
+  WEBHOOK_TIMEOUT_MS:     { group: 'webhook', type: 'int', default: '10000', label: 'Batas waktu kirim (ms)' },
 
   // Rekonsiliasi
-  RECONCILE_ENABLED:          { group: 'reconcile', type: 'bool', label: 'Aktifkan rekonsiliasi' },
-  RECONCILE_INTERVAL_SECONDS: { group: 'reconcile', type: 'int', label: 'Selang polling (detik)' },
+  RECONCILE_ENABLED:          { group: 'reconcile', type: 'bool', default: 'true', label: 'Aktifkan rekonsiliasi' },
+  RECONCILE_INTERVAL_SECONDS: { group: 'reconcile', type: 'int', default: '20', label: 'Selang polling (detik)' },
 
   // Provider — GoBiz resmi
   GOBIZ_ENABLED:       { group: 'gobiz', type: 'bool', label: 'Aktifkan GoBiz (resmi)' },
@@ -42,7 +47,7 @@ const SCHEMA = {
   GOPAY_ENABLED:   { group: 'gopay', type: 'bool', label: 'Aktifkan GoPay (cadangan)' },
   GOPAY_DEVICE_ID: { group: 'gopay', type: 'text', label: 'Device ID (UUID tetap)' },
   QRIS_STATIC:     { group: 'gopay', type: 'secret', label: 'Payload QRIS statis merchant' },
-  GOPAY_AMOUNT_SCALE: { group: 'gopay', type: 'int', label: 'Skala nominal (100 = provider lapor satuan minor)' },
+  GOPAY_AMOUNT_SCALE: { group: 'gopay', type: 'int', default: '100', label: 'Skala nominal (100 = provider lapor satuan minor)' },
 };
 
 const GROUPS = {
@@ -110,7 +115,7 @@ async function describe(pool, effectiveEnv) {
     const effective = effectiveEnv[key];
     const overridden = Boolean(stored[key] && stored[key].value !== null);
     g.items.push({
-      key, label: meta.label, type: meta.type,
+      key, label: meta.label, type: meta.type, default: meta.default ?? null,
       value: meta.type === 'secret' ? null : (effective ?? ''),
       set: meta.type === 'secret' ? Boolean(effective) : undefined,
       source: overridden ? 'konsol' : (effective !== undefined ? 'environment' : 'kosong'),
