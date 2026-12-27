@@ -120,7 +120,8 @@ function present(row) {
     provider: row.provider,
     status: row.status,
     base_amount: Number(row.base_amount),
-    unique_code: Number(row.unique_code),
+    // Selisih bertanda: base_amount + unique_code selalu sama dengan payable_amount.
+    unique_code: Number(row.payable_amount) - Number(row.base_amount),
     payable_amount: Number(row.payable_amount),
     currency: row.currency,
     qris_payload: row.qris_payload,

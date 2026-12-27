@@ -18,6 +18,7 @@ if (!URL) {
   const invoices = require('../src/domain/invoices');
   const clients = require('../src/domain/clients');
   const reports = require('../src/domain/reports');
+  const { present } = require('../src/http/routes/v1');
   const { reconcileOnce } = require('../src/domain/reconcile');
 
   const pool = new Pool({ connectionString: URL });
@@ -62,7 +63,19 @@ if (!URL) {
       assert.ok(created);
       assert.equal(Number(invoice.base_amount), 10000);
       assert.ok(Number(invoice.unique_code) >= 1);
-      assert.equal(Number(invoice.payable_amount), 10000 + Number(invoice.unique_code));
+      assert.equal(Number(invoice.payable_amount), 10000 - Number(invoice.unique_code), 'kode unik mengurangi harga');
+      const keluar = present(invoice);
+      assert.equal(keluar.base_amount + keluar.unique_code, keluar.payable_amount);
+    });
+
+    test('kode unik tidak pernah membuat tagihan nol atau minus', async () => {
+      const buat = (orderId, amount) => invoices.createInvoice(pool, {
+        client, orderId, amount, provider: fakeGopay, expiryMs: 900_000, unique: CFG,
+      });
+      assert.equal(Number((await buat('KECIL-2', 2)).invoice.payable_amount), 1);
+      await assert.rejects(() => buat('KECIL-2B', 2), (e) => e.statusCode === 409);
+      await assert.rejects(() => buat('KECIL-1', 1), (e) => e.statusCode === 400);
+      await pool.query("DELETE FROM invoices WHERE order_id LIKE 'KECIL-%'");
     });
 
     test('order_id yang sama bersifat idempoten, bukan tagihan kedua', async () => {
@@ -140,7 +153,8 @@ if (!URL) {
     test('laporan pemasukan hanya menghitung yang PAID dan terpisah per klien', async () => {
       const soal = await reports.revenueForClient(pool, 'test_soal');
       assert.equal(soal.paid_count, 1);
-      assert.ok(soal.gross_amount > 10000);
+      assert.ok(soal.gross_amount < 10000 && soal.gross_amount > 9990, 'harga dikurangi kode unik');
+      assert.equal(soal.base_amount + soal.unique_code_total, soal.gross_amount);
 
       const review = await reports.revenueForClient(pool, 'test_review');
       assert.equal(review.paid_count, 0, 'review belum punya pembayaran lunas');
@@ -162,7 +176,7 @@ if (!URL) {
       const buat = async (orderId) => (await invoices.createInvoice(pool, {
         client, orderId, amount: 70000, provider: fakeGopay, expiryMs: 900_000, unique: CFG,
       })).invoice;
-      const mutasi = (id, ms) => ({ providerTransactionId: id, amount: 70001, amountScale: 100, settled: true,
+      const mutasi = (id, ms) => ({ providerTransactionId: id, amount: 69999, amountScale: 100, settled: true,
         transactionTime: new Date(ms).toISOString(), raw: {} });
       const cocokkan = (list) => reconcileOnce(pool, { constructor: { id: 'gopay' }, listTransactions: async () => list });
 

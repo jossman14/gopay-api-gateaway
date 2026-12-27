@@ -14,7 +14,7 @@ async function revenueForClient(pool, clientId, { from, to } = {}) {
        count(*)                                    AS paid_count,
        coalesce(sum(payable_amount), 0)            AS gross_amount,
        coalesce(sum(base_amount), 0)               AS base_amount,
-       coalesce(sum(unique_code), 0)               AS unique_code_total,
+       coalesce(sum(payable_amount - base_amount), 0) AS unique_code_total,
        min(paid_at)                                AS first_paid_at,
        max(paid_at)                                AS last_paid_at
      FROM invoices

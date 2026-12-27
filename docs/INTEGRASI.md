@@ -48,8 +48,8 @@ percobaan ulang akibat timeout jaringan aman.
       "order_id": "INV-2026-0001",
       "status": "PENDING",
       "base_amount": 50000,
-      "unique_code": 7,
-      "payable_amount": 50007,
+      "unique_code": -7,
+      "payable_amount": 49993,
       "qris_payload": "00020101021226...",
       "expires_at": "2026-09-03T10:15:00.000Z"
     }
@@ -57,7 +57,7 @@ percobaan ulang akibat timeout jaringan aman.
 }
 ```
 
-**Tagihkan `payable_amount`, bukan `amount`.** Selisihnya adalah kode unik Rp1–999
+**Tagihkan `payable_amount`, bukan `amount`.** Harganya dikurangi kode unik Rp1–999
 yang dipakai gateway untuk mengenali pembayaran mana milik tagihan mana. Kalau
 pembeli membayar `base_amount`, pembayarannya tidak akan pernah tercocokkan.
 
@@ -89,7 +89,7 @@ Content-Type: application/json
     "status": "PAID",
     "provider": "gopay",
     "base_amount": 50000,
-    "payable_amount": 50007,
+    "payable_amount": 49993,
     "paid_at": "2026-09-03T10:03:12.481Z"
   }
 }

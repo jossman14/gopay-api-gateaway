@@ -36,12 +36,16 @@ async function createInvoice(pool, { client, orderId, amount, provider, callback
   const needsUnique = provider.needsUniqueAmount && unique.useUniqueAmount;
   const expiresAt = new Date(Date.now() + expiryMs).toISOString();
 
+  // Kode unik MENGURANGI harga, jadi pembeli tidak pernah membayar lebih.
   // Tanpa nominal unik, satu percobaan cukup. Dengan nominal unik, setiap
   // kandidat dicoba sampai database menerima salah satunya — itu menghindarkan
   // "baca daftar nominal aktif lalu pilih" yang rawan balapan.
   const candidates = needsUnique
-    ? range(unique.uniqueMin, unique.uniqueMax)
+    ? range(unique.uniqueMin, Math.min(unique.uniqueMax, amount - 1))
     : [0];
+  if (candidates.length === 0) {
+    throw Object.assign(new Error('Nominal terlalu kecil untuk dikurangi kode unik'), { statusCode: 400 });
+  }
 
   let lastConflict = null;
   for (const code of candidates) {
@@ -49,7 +53,7 @@ async function createInvoice(pool, { client, orderId, amount, provider, callback
     const reference = `PAY-${crypto.randomBytes(6).toString('hex').toUpperCase()}`;
     try {
       const charge = await provider.createCharge({
-        orderId, amount: amount + code, reference,
+        orderId, amount: amount - code, reference,
         metadata, customer: metadata.customer,
       });
 
@@ -60,7 +64,7 @@ async function createInvoice(pool, { client, orderId, amount, provider, callback
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
          RETURNING *`,
         [id, client.id, orderId, provider.constructor.id, reference, amount, code,
-         amount + code, charge.status || 'PENDING', charge.qrisPayload,
+         amount - code, charge.status || 'PENDING', charge.qrisPayload,
          callbackUrl || client.callback_url || null,
          JSON.stringify({ ...metadata, provider_raw_id: charge.providerTransactionId ?? null,
                           payment_url: charge.paymentUrl ?? null }),
@@ -73,7 +77,7 @@ async function createInvoice(pool, { client, orderId, amount, provider, callback
           `INSERT INTO provider_transactions (provider, provider_transaction_id, invoice_id, amount, raw)
            VALUES ($1,$2,$3,$4,$5)
            ON CONFLICT (provider, provider_transaction_id) DO NOTHING`,
-          [provider.constructor.id, charge.providerTransactionId, invoice.id, amount + code,
+          [provider.constructor.id, charge.providerTransactionId, invoice.id, amount - code,
            JSON.stringify(charge.raw ?? {})]
         );
       }
