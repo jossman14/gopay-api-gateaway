@@ -18,6 +18,7 @@ if (!URL) {
   const invoices = require('../src/domain/invoices');
   const clients = require('../src/domain/clients');
   const reports = require('../src/domain/reports');
+  const { reconcileOnce } = require('../src/domain/reconcile');
 
   const pool = new Pool({ connectionString: URL });
   const CFG = { useUniqueAmount: true, uniqueMin: 1, uniqueMax: 5 };
@@ -155,6 +156,27 @@ if (!URL) {
       assert.ok(n > 0);
       const { rows } = await pool.query("SELECT count(*) c FROM invoices WHERE status='PENDING'");
       assert.equal(Number(rows[0].c), 0);
+    });
+
+    test('kode unik kembali dari awal setelah lunas, dan pembayaran lama tidak melunasi tagihan baru', async () => {
+      const buat = async (orderId) => (await invoices.createInvoice(pool, {
+        client, orderId, amount: 70000, provider: fakeGopay, expiryMs: 900_000, unique: CFG,
+      })).invoice;
+      const mutasi = (id, ms) => ({ providerTransactionId: id, amount: 70001, amountScale: 100, settled: true,
+        transactionTime: new Date(ms).toISOString(), raw: {} });
+      const cocokkan = (list) => reconcileOnce(pool, { constructor: { id: 'gopay' }, listTransactions: async () => list });
+
+      const lama = await buat('RESET-1');
+      assert.equal(lama.unique_code, 1);
+      assert.equal((await cocokkan([mutasi('TX-R1', Date.now())])).matched, 1);
+
+      const baru = await buat('RESET-2');
+      assert.equal(baru.unique_code, 1, 'kode milik tagihan lunas dipakai lagi');
+
+      // Pembeli pertama membayar dua kali sebelum tagihan kedua dibuat.
+      const dobel = mutasi('TX-R1-DOBEL', new Date(baru.created_at).getTime() - 5 * 60_000);
+      assert.equal((await cocokkan([dobel])).matched, 0, 'uang lama tidak boleh melunasi tagihan baru');
+      assert.equal((await cocokkan([dobel, mutasi('TX-R2', Date.now())])).matched, 1);
     });
   });
 }

@@ -3,6 +3,9 @@
 const { markPaid, expireOverdue, listPending } = require('./invoices');
 const { enqueue } = require('../webhooks/deliver');
 
+/** Toleransi selisih jam server kita dengan jam GoPay. */
+const CLOCK_SKEW_MS = 60_000;
+
 /**
  * Worker rekonsiliasi untuk provider tanpa webhook (jalur gopay).
  *
@@ -50,6 +53,14 @@ async function reconcileOnce(pool, provider, { log = () => {} } = {}) {
     }
     const invoice = byAmount.get(tx.amount);
     if (!invoice) continue;
+    // Kode unik dipakai ulang begitu tagihan lama selesai, jadi nominal sama
+    // tidak cukup: uang yang masuk sebelum tagihan ini ada (bayar dobel atau
+    // terlambat untuk tagihan lama) bukan miliknya.
+    // ponytail: mutasi tanpa waktu yang terbaca tetap dicocokkan lewat nominal saja.
+    if (Date.parse(tx.transactionTime) < new Date(invoice.created_at).getTime() - CLOCK_SKEW_MS) {
+      log(`mutasi ${tx.providerTransactionId} dilewati: lebih tua dari invoice ${invoice.id}`);
+      continue;
+    }
 
     const paid = await markPaid(pool, {
       invoiceId: invoice.id,
