@@ -42,6 +42,6 @@ test('qris.png butuh kunci API; panduan pembeli terbuka', async (t) => {
     assert.equal(r.status, 200);
     assert.equal(pindai(Buffer.from(await r.arrayBuffer())), contoh());
   }
-  assert.match(await (await ambil('/cara-bayar/')).text(), /<h1>Cara membayar dengan QRIS<\/h1>/);
-  assert.match((await ambil('/cara-bayar/metode.svg')).headers.get('content-type'), /svg/);
+  // Petunjuk pembeli ada di tiap aplikasi; alamat gateway tidak dibagikan ke pembeli.
+  assert.equal((await ambil('/cara-bayar/')).status, 404);
 });

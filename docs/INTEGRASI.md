@@ -72,8 +72,8 @@ Di halamanmu:
 - Jangan memotong, mewarnai, atau menempelkan apa pun di atas kartu, termasuk logo aplikasimu.
 - Tampilkan selebar 280 sampai 360 piksel dan jaga perbandingan sisinya.
 - Logo bank dan dompet digital ditaruh di luar kartu. Gambar siap salin:
-  `https://bayar.nusawangsa.com/cara-bayar/metode.svg`.
-- Tautkan panduan pembeli: `https://bayar.nusawangsa.com/cara-bayar/`.
+  `scripts/metode.svg` di repo ini.
+- Tulis petunjuk bayar di halaman aplikasimu sendiri. Jangan menautkan pembeli ke gateway.
 
 ## 3. Terima notifikasi lunas
 

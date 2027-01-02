@@ -1,4 +1,4 @@
-"""Susun public/cara-bayar/metode.svg dari logo idn-finlogos: python3 scripts/buat-metode.py <folder icons>
+"""Susun scripts/metode.svg dari logo idn-finlogos: python3 scripts/buat-metode.py <folder icons>
 
 Satu berkas supaya tiap aplikasi cukup menyalin satu gambar (CSP mereka menolak gambar dari domain lain).
 """
@@ -23,8 +23,7 @@ for i, nama in enumerate(LOGO):
                f'<svg x="{x + (LEBAR - w * k) / 2:.1f}" y="{y + (TINGGI - h * k) / 2:.1f}" width="{w * k:.1f}" height="{h * k:.1f}" '
                f'viewBox="{kotak}" fill="none">' + re.sub(r"\s*\n\s*", "", s[s.index(atur) + len(atur):].strip()))
 w, h = KOLOM * (LEBAR + JARAK) - JARAK, -(-len(LOGO) // KOLOM) * (TINGGI + JARAK) - JARAK
-ke = Path(__file__).parent.parent / "public/cara-bayar/metode.svg"
-ke.parent.mkdir(exist_ok=True)
+ke = Path(__file__).with_name("metode.svg")
 ke.write_text(f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{w}" height="{h}" viewBox="0 0 {w} {h}">'
               "<!-- Logo milik pemegang merek masing-masing. Berkas dari github.com/hafidznoor/idn-finlogos (CC BY-NC 4.0). -->"
               + "".join(isi) + "</svg>\n")
