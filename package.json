@@ -10,11 +10,16 @@
     "test": "node --test \"test/**/*.test.js\""
   },
   "dependencies": {
+    "@resvg/resvg-js": "^2.6.2",
     "express": "^4.21.2",
     "pg": "^8.13.1",
     "qrcode": "^1.5.4"
   },
   "engines": {
     "node": ">=20"
+  },
+  "devDependencies": {
+    "jsqr": "^1.4.0",
+    "pngjs": "^8.0.0"
   }
 }

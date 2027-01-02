@@ -475,8 +475,8 @@ details.more>summary{cursor:pointer;font-weight:600;color:var(--violet-ink);widt
         </div>
         <div class="card" id="qCard"><h2>Kode QR</h2><p class="tip" id="qNote" style="margin-bottom:14px"></p>
           <div id="qImage" class="qrbox"></div>
-          <div class="seg hidden" id="qOpts" role="group" aria-label="Gaya QR" style="margin-top:14px">
-            <button id="qSquare">Kotak</button><button id="qDot">Bulat</button><button id="qPlain">Polos</button></div></div>
+          <div class="seg hidden" id="qOpts" role="group" aria-label="Tampilan QR" style="margin-top:14px">
+            <button id="qKartu">Kartu QRIS</button><button id="qPlain">Kode polos</button></div></div>
       </div>
     </section>
 
@@ -814,7 +814,7 @@ async function openInvoice(id){
       <p class="big">${rp(i.payable_amount)}</p>
       ${open&&i.unique_code?`<p class="tip">Pembeli harus membayar persis sejumlah ini. Selisih dari harga asli adalah kode unik untuk mengenali pembayaran.</p>`:''}
       ${lewat?'<div class="msg warn show">Batas waktunya sudah lewat. Statusnya segera berubah menjadi kedaluwarsa.</div>':''}
-      ${open&&i.qris_payload?`<div class="qrbox" style="margin-top:18px"><img alt="Kode QRIS senilai ${rp(i.payable_amount)}" src="${esc(qrUrl(i.qris_payload,{shape:'square',caption:rp(i.payable_amount)}))}"></div>`:''}
+      ${open&&i.qris_payload?`<div class="qrbox" style="margin-top:18px"><img alt="Kode QRIS senilai ${rp(i.payable_amount)}" src="${esc(qrUrl(i.qris_payload))}"></div>`:''}
       ${open&&i.payment_url&&/^https:/.test(i.payment_url)?`<div class="row"><a class="btn ghost" href="${esc(i.payment_url)}" target="_blank" rel="noopener">Buka halaman pembayaran</a></div>`:''}
       <div style="margin-top:18px">
       <div class="kv"><span>Aplikasi</span><span>${esc(i.client_name||i.client_id)}</span></div>
@@ -1219,7 +1219,7 @@ function guideClient(c,lang='Node.js'){
       <h4>2. Buat tagihan</h4><p class="tip">Mengirim nomor pesanan yang sama mengembalikan tagihan yang sama, jadi aman diulang.</p>${codeBlock(s.buat)}
       <h4>3. ${curl?'Bila notifikasi terlewat':'Periksa notifikasi lunas'}</h4><p class="tip">${curl?'Tanyakan status pesanan saat pembeli kembali ke halamanmu.':'Tanda tangan ada di header <code>X-Gateway-Signature</code>. Tanpa pemeriksaan ini, siapa pun bisa berpura-pura pesanannya lunas.'}</p>${codeBlock(s.verif)}
       <h4>Alamat API lain</h4>
-      ${[['Status pesanan','GET /v1/invoices/by-order/{orderId}'],['Kirim ulang notifikasi','POST /v1/invoices/{id}/replay-webhook'],['Gambar QR','GET /v1/invoices/{id}/qr.png'],['Laporan pemasukan','GET /v1/reports/revenue']].map(x=>`<div class="kv"><span>${x[0]}</span><span class="mono">${x[1]}</span></div>`).join('')}`,
+      ${[['Status pesanan','GET /v1/invoices/by-order/{orderId}'],['Kirim ulang notifikasi','POST /v1/invoices/{id}/replay-webhook'],['Kartu QRIS','GET /v1/invoices/{id}/qris.png'],['Laporan pemasukan','GET /v1/reports/revenue']].map(x=>`<div class="kv"><span>${x[0]}</span><span class="mono">${x[1]}</span></div>`).join('')}`,
     foot:'<a class="btn ghost" href="/hehehe/docs" target="_blank" rel="noopener">Dokumentasi lengkap</a><button class="btn ghost" data-close="1">Tutup</button>'});
   $('modalBox').querySelectorAll('[data-lang]').forEach(b=>{b.onclick=()=>{guideClient(c,b.dataset.lang);$('modalBox').querySelector('[data-lang][aria-pressed=true]').focus();};});
 }
@@ -1298,13 +1298,12 @@ const qPay=()=>$('qPayload').value.trim()||undefined;
 function qShow(shape,note){
   if(!qLast)return;
   if(note)$('qNote').textContent=note;
-  $('qImage').innerHTML=`<img alt="Kode QR ${esc(qLast.caption||'')}" src="${esc(shape==='plain'?qrUrl(qLast.payload,{plain:1}):qrUrl(qLast.payload,{shape,caption:qLast.caption||'',subcaption:qLast.sub||''}))}">`;
+  $('qImage').innerHTML=`<img alt="Kode QR ${esc(qLast.caption||'')}" src="${esc(qrUrl(qLast.payload,shape==='plain'?{plain:1}:{}))}">`;
   $('qOpts').classList.remove('hidden');
-  [['qSquare','square'],['qDot','dot'],['qPlain','plain']].forEach(([id,s])=>$(id).setAttribute('aria-pressed',s===shape));
+  [['qKartu','kartu'],['qPlain','plain']].forEach(([id,s])=>$(id).setAttribute('aria-pressed',s===shape));
   if(note&&innerWidth<=1060)$('qCard').scrollIntoView({block:'center'});
 }
-$('qSquare').onclick=()=>qShow('square');
-$('qDot').onclick=()=>qShow('dot');
+$('qKartu').onclick=()=>qShow('kartu');
 $('qPlain').onclick=()=>qShow('plain');
 function renderTags(r){
   const kv=(k,v)=>`<div class="kv"><span>${k}</span><span>${esc(v)}</span></div>`;
@@ -1329,8 +1328,8 @@ $('qPreview').onclick=()=>busy($('qPreview'),async()=>{
   stopPoll();
   try{
     const r=await post('/qris/preview',{payload:qPay(),amount:amt,reference:'UJI-QRIS'});
-    qLast={payload:r.dynamic,caption:rp(amt),sub:r.source.merchant_name};clearMsg($('qMsg'));
-    qShow('square','Hanya contoh. Jangan dibayar: uangnya tetap masuk, tetapi tidak dipantau.');
+    qLast={payload:r.dynamic,caption:rp(amt)};clearMsg($('qMsg'));
+    qShow('kartu','Hanya contoh. Jangan dibayar: uangnya tetap masuk, tetapi tidak dipantau.');
   }catch(e){msg($('qMsg'),e.message,false);}
 });
 $('qLive').onclick=()=>busy($('qLive'),async()=>{
@@ -1338,8 +1337,8 @@ $('qLive').onclick=()=>busy($('qLive'),async()=>{
   stopPoll();
   try{
     const d=await post('/qris/test-invoice',{payload:qPay(),amount:amt});
-    qLast={payload:d.qris,caption:rp(amt),sub:'Uji pembayaran'};
-    qShow('square',`Pindai dan bayar ${rp(amt)} sebelum ${jam(d.invoice.expires_at)} WIB.`);
+    qLast={payload:d.qris,caption:rp(amt)};
+    qShow('kartu',`Pindai dan bayar ${rp(amt)} sebelum ${jam(d.invoice.expires_at)} WIB.`);
     msg($('qMsg'),'Menunggu pembayaran. Biasanya terdeteksi dalam 20 detik setelah dibayar.','warn');
     let gagal=0;
     const timer=setInterval(async()=>{

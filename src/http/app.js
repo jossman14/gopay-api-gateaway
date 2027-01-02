@@ -105,6 +105,9 @@ function buildApp({ pool, runtime, log = console.log }) {
     index: 'index.html', maxAge: '5m',
   }));
 
+  // Panduan untuk pembeli, ditautkan dari halaman bayar semua aplikasi.
+  app.use('/cara-bayar', express.static(path.join(__dirname, '..', '..', 'public', 'cara-bayar'), { maxAge: '1h' }));
+
   app.use(notFound);
   app.use(errorHandler(log));
   return app;

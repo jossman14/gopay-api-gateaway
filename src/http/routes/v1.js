@@ -2,6 +2,7 @@
 
 const express = require('express');
 const QRCode = require('qrcode');
+const { kartuPng } = require('../../lib/kartuQris');
 const invoices = require('../../domain/invoices');
 const reports = require('../../domain/reports');
 const { enqueue } = require('../../webhooks/deliver');
@@ -67,14 +68,19 @@ function buildV1Routes({ pool, runtime }) {
     } catch (err) { next(err); }
   });
 
-  /** QR sebagai PNG, agar klien tidak perlu me-render EMVCo sendiri. */
-  router.get('/invoices/:id/qr.png', async (req, res, next) => {
+  /**
+   * qris.png: kartu QRIS sesuai Buletin ASPI 3/III/2021, untuk ditunjukkan ke pembeli.
+   * qr.png: kode QR polos, hanya untuk klien yang menyusun kartunya sendiri.
+   */
+  router.get(['/invoices/:id/qris.png', '/invoices/:id/qr.png'], async (req, res, next) => {
     try {
       const invoice = await invoices.findById(pool, req.client.id, req.params.id);
       if (!invoice || !invoice.qris_payload) {
         return res.status(404).json({ success: false, errors: [{ message: 'QRIS tidak tersedia untuk invoice ini' }] });
       }
-      const png = await QRCode.toBuffer(invoice.qris_payload, { width: 512, margin: 1 });
+      const png = req.path.endsWith('/qris.png')
+        ? kartuPng(invoice.qris_payload)
+        : await QRCode.toBuffer(invoice.qris_payload, { width: 512, margin: 4 });
       res.type('png').set('cache-control', 'no-store').send(png);
     } catch (err) { next(err); }
   });

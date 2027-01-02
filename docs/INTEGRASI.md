@@ -61,15 +61,19 @@ percobaan ulang akibat timeout jaringan aman.
 yang dipakai gateway untuk mengenali pembayaran mana milik tagihan mana. Kalau
 pembeli membayar `base_amount`, pembayarannya tidak akan pernah tercocokkan.
 
-Tampilkan QR-nya dengan salah satu cara:
+Tampilkan kartu QRIS dari `GET /v1/invoices/:id/qris.png` (PNG 810 x 1110). Alamat itu
+meminta `X-API-Key`, jadi ambil dari servermu lalu teruskan ke browser; jangan dipasang
+langsung di `<img>`.
 
-```html
-<!-- gambar siap pakai, berlogo -->
-<img src="https://bayar.nusawangsa.com/v1/invoices/inv_9f2c.../qr.png"
-     alt="QRIS pembayaran">
-```
+Kartunya mengikuti "Tampilan Ringkas" di
+[Buletin ASPI No. 3/III/2021](https://aspi-indonesia.or.id/files/buletin_QRIS_MPM_00321_rev.pdf).
+Di halamanmu:
 
-atau render sendiri dari `qris_payload` memakai pustaka QR apa pun.
+- Jangan memotong, mewarnai, atau menempelkan apa pun di atas kartu, termasuk logo aplikasimu.
+- Tampilkan selebar 280 sampai 360 piksel dan jaga perbandingan sisinya.
+- Logo bank dan dompet digital ditaruh di luar kartu. Gambar siap salin:
+  `https://bayar.nusawangsa.com/cara-bayar/metode.svg`.
+- Tautkan panduan pembeli: `https://bayar.nusawangsa.com/cara-bayar/`.
 
 ## 3. Terima notifikasi lunas
 
@@ -175,7 +179,8 @@ aplikasimu sendiri**. Pandangan gabungan seluruh aplikasi ada di konsol admin.
 | `GET` | `/v1/invoices/:id` | detail tagihan |
 | `GET` | `/v1/invoices/by-order/:orderId` | cari dengan nomor pesananmu |
 | `GET` | `/v1/invoices?status=PAID&limit=50` | daftar tagihan |
-| `GET` | `/v1/invoices/:id/qr.png` | gambar QR |
+| `GET` | `/v1/invoices/:id/qris.png` | kartu QRIS sesuai pedoman ASPI |
+| `GET` | `/v1/invoices/:id/qr.png` | kode QR polos, tanpa kartu |
 | `POST` | `/v1/invoices/:id/replay-webhook` | kirim ulang notifikasi |
 | `GET` | `/v1/reports/revenue` | pemasukan aplikasimu |
 

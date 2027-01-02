@@ -7,7 +7,7 @@ const { reconcileOnce } = require('../../domain/reconcile');
 const { present } = require('./v1');
 const settings = require('../../domain/settings');
 const qrisInspect = require('../../domain/qrisInspect');
-const { renderSvg } = require('../../lib/qrImage');
+const { kartuPng } = require('../../lib/kartuQris');
 const QRCodeLib = require('qrcode');
 const invoicesDomain = require('../../domain/invoices');
 
@@ -516,9 +516,8 @@ function buildAdminRoutes({ pool, runtime }) {
   /**
    * Gambar QR.
    *
-   * `plain=1` memakai perenderan bawaan pustaka sebagai PNG. Itu jalur yang
-   * paling konservatif dan berguna sebagai pembanding bila ada pemindai yang
-   * kesulitan membaca versi bergaya.
+   * Bawaan: kartu QRIS sesuai ASPI, sama dengan yang dilihat pembeli. `plain=1`: kode polos sebagai
+   * pembanding bila ada pemindai yang kesulitan.
    */
   router.get('/qris/image', async (req, res, next) => {
     try {
@@ -531,14 +530,7 @@ function buildAdminRoutes({ pool, runtime }) {
         });
         return res.type('png').set('cache-control', 'no-store').send(png);
       }
-      const svg = renderSvg(String(payload), {
-        size: 480,
-        shape: req.query.shape === 'dot' ? 'dot' : 'square',
-        logo: req.query.logo !== '0',
-        caption: req.query.caption || null,
-        subcaption: req.query.subcaption || null,
-      });
-      res.type('image/svg+xml').set('cache-control', 'no-store').send(svg);
+      res.type('png').set('cache-control', 'no-store').send(kartuPng(String(payload)));
     } catch (err) { next(err); }
   });
 
